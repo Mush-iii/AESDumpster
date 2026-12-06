@@ -1,0 +1,45 @@
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [x64]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: microsoft/setup-msbuild@v2
+
+      - name: Find project
+        id: proj
+        shell: pwsh
+        run: |
+          $f = Get-ChildItem -Recurse -Include *.sln | Select-Object -First 1
+          if (-not $f) { $f = Get-ChildItem -Recurse -Include *.vcxproj | Select-Object -First 1 }
+          if (-not $f) { throw "no sln/vcxproj found" }
+          "path=$($f.FullName)" >> $env:GITHUB_OUTPUT
+
+      - name: Build
+        shell: pwsh
+        run: msbuild "${{ steps.proj.outputs.path }}" /m /p:Configuration=Release /p:Platform=${{ matrix.platform }}
+
+      - name: Collect
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          Get-ChildItem -Recurse -Filter *.exe |
+            Where-Object { $_.FullName -match 'Release' -and $_.FullName -notmatch '\\obj\\' } |
+            Copy-Item -Destination out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AESDumpster-${{ matrix.platform }}
+          path: out/*.exe
+          if-no-files-found: error
